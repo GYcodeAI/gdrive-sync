@@ -453,7 +453,7 @@ def diagnose(ctx, name: str, exact: bool, no_trashed: bool, limit: int):
     여전히 살아있는지, 부모 경로가 어디인지 즉시 확인.
 
     예시:
-      gdrive-sync diagnose 김광영
+      gdrive-sync diagnose 홍길동
       gdrive-sync diagnose 감사제보 --no-trashed
       gdrive-sync diagnose "민원" --exact
     """

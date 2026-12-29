@@ -271,8 +271,8 @@ gdrive-sync sync
 
 ```yaml
 sync_pairs:
-  - local_path: "~/GDriveSync"     # Windows: C:\Users\ky0917\GDriveSync
-                                   # Mac:     /Users/ky0917/GDriveSync
+  - local_path: "~/GDriveSync"     # Windows: C:\Users\user\GDriveSync
+                                   # Mac:     /Users/user/GDriveSync
     remote_path: "동기화테스트"
 ```
 
