@@ -21,6 +21,7 @@ cli.py  ─▶  sync_engine.py  ─┬─▶ transfer_pool.py (병렬 워커)
                              ├─▶ conflict.py     (정책 적용)
                              └─▶ bandwidth.py    (토큰 버킷 + 스케줄)
 scheduler.py ─▶ Windows schtasks / macOS launchd / Linux crontab
+folder_copy_gui.py ─▶ folder_copy.py (PC 폴더 → PC 폴더 복사, Drive·동기화 엔진과 무관)
 auth.py  ─▶ credentials.json + token.json
 network.py ─▶ httplib2 Http 객체 (프록시 주입)
 config.py  ─▶ config.yaml + device_overrides + performance/bandwidth/scheduler
@@ -33,24 +34,14 @@ config.py  ─▶ config.yaml + device_overrides + performance/bandwidth/schedul
 - 충돌 정책: newer_wins / local_wins / remote_wins / keep_both
 - 삭제 정책: trash / permanent / skip
 
-## 현재 상태 (v2.3)
-- v1: 초기 구현 (35 tests)
-- v2: 병렬 전송 + 대역폭 제한 + 예약 작업 (87 tests)
-- v2.1: httplib2 308 버그 자동 회피 패치
-- v2.2: GUI 5대 기능 (토스트 알림, 개별 폴더 동기화, 대역폭 편집기, 스케줄러 GUI, 히스토리 패널)
-- v2.3: 이동/이름변경 감지 (delete+new → move 변환, 재전송 생략) + Drive 빈 폴더 자동 정리 (198 tests)
-- v2.4: 배포/자동 업데이트 — pip+GitHub 태그 기반 (227 tests)
-- v2.4.1~2.4.4: 바탕화면 바로가기 / 403 rate limit 백오프 / Windows 시스템 항목 제외 /
-  트리클 워치독 오탐 수정(전송 단계에서만 평가) (248 tests)
-- v2.4.7: **NFD 중복 오판 삭제 사고 수정** — APFS·HFS+(정규화 무시 FS)에서 NFD 이름 새 파일을
-  자기 자신과 비교해 '중복'으로 삭제하던 버그. resolve() 문자열 비교 → `os.path.samefile`(inode) 판정
-  (`normalize.py`의 `_same_entry`). 265 tests
-- v2.4.8: **Drive 빈 폴더 껍데기 잔존 수정** — `_prune_empty_remote_dirs` 가 형제 빈 폴더 삭제 전에
-  부모를 '자식 있음'으로 확정해 `_build/v06` 등 상위가 남던 버그. 후보+상위를 모아 깊은 순 1회 검사로 변경.
-  `clean-empty-folders` dry-run 이 부모 폴더를 누락하던 문제도 수정. 266 tests
-- v2.4.9: **신규 업로드 이중 생성 방지** — simple upload 의 `files().create` 가 응답 유실(read timeout)·5xx
-  재시도 때 동명 사본을 만들던 문제. `generateIds` 로 사전 발급(100개 일괄)한 ID 를 body 에 지정하고,
-  재시도 전 그 ID 존재 시 채택(`_create_once`). 같은 ID 재생성은 Drive 가 409 로 거부함을 실측. 272 tests
+## 현재 상태
+- 버전은 `__init__.py`, 최근 버전의 경위는 `HANDOFF.md`를 본다.
+- 고칠 때 지킬 점:
+  - httplib2 308 버그를 자동으로 회피하는 패치가 들어 있다.
+  - 같은 파일인지는 경로 문자열이 아니라 `os.path.samefile`로 판정한다(`normalize.py`의 `_same_entry`). APFS·HFS+에서 문자열로 비교하면 NFD 이름 새 파일을 자기 자신의 중복으로 보고 삭제한다.
+  - 빈 폴더 정리(`_prune_empty_remote_dirs`)는 후보와 상위 폴더를 모아 깊은 순으로 검사한다. 부모를 먼저 확정하면 상위 폴더가 남는다.
+  - 신규 업로드는 사전 발급한 ID로 만들고, 재시도 전에 그 ID가 있으면 채택한다(`_create_once`). 응답이 유실된 뒤 그냥 재시도하면 동명 사본이 생긴다.
+  - PC 폴더 복사(`folder_copy.py`)는 임시 이름으로 복사한 뒤 교체하고, 삭제는 하지 않는다. robocopy로 바꾸지 않는다. 강제 중단된 파일이 원본과 같은 크기·현재 시각으로 깨진 채 남아, `/XO`면 재실행 때 건너뛰고 `/XO`를 빼면 대상의 새 파일을 덮어쓴다(2026-12-29 실측, `/Z`도 같음).
 
 ## 주요 구현 사항
 - **병렬 전송** (`transfer_pool.py`): ThreadPoolExecutor, 스레드별 DriveClient, 공유 path_cache (Lock)
@@ -76,14 +67,15 @@ config.py  ─▶ config.yaml + device_overrides + performance/bandwidth/schedul
 - 기기별 다른 경로는 `device_overrides.<hostname>`로 덮어씀
 - Google Workspace 네이티브 파일(docs/sheets 등)은 동기화 제외 (로그로만 알림)
 - 삭제는 기본 `trash` 모드 — 복구 가능
+- **동기화 폴더 구조를 바꾸거나 옮기기 전에**: 로컬·Drive 양쪽을 같게 옮기거나, 옮긴 뒤 일반 동기화 dry-run으로 ʻ삭제 0건ʼ을 확인한 다음 진행한다. 경로 불일치는 한쪽 삭제+반대쪽 신규로 오인되어 양방향 대량 삭제가 난 전례가 있다(2026-06-09).
+- **미러(강제 업로드/다운로드) 모드는 한쪽에만 있는 파일을 삭제**하므로 폴더 재정리 직후에는 쓰지 않는다.
 
 ## 다음 할 일 (TODO)
-- 실제 Google Cloud Console OAuth 발급 후 `gdrive-sync auth` 검증
 - Mac 환경에서 `gdrive-sync schedule add` launchd 등록 검증
 - 대용량 파일(>100MB) resumable upload 실전 테스트
 - Google Workspace 문서 선택적 export 옵션 추가 검토
 - 이동/이름변경 감지 실전 검증 (v2.3 구현 완료 — dry-run 에서 39건 감지 확인, 실제 sync 1회 관찰 필요)
-- 첫 릴리스 태그(v2.4.0) push 후 알림→업데이트 사이클 실전 검증
+- 릴리스 알림→업데이트 사이클 실전 검증
 - B안: PyInstaller exe 배포 (비개발자용 — HANDOFF 2026-08-11 세션의 "향후 과제" 참조)
 - 원격 진단 수집 (사용자 선택 — HANDOFF 2026-08-13 참조):
   ② `gdrive-sync diag` 진단 번들(로그+환경+오류집계 zip 바탕화면 생성) →
@@ -95,8 +87,7 @@ config.py  ─▶ config.yaml + device_overrides + performance/bandwidth/schedul
 ## 클로드 작업 운용 가이드라인
 
 ### 서브에이전트 위임 규칙
-- 동기화 로그 분석은 서브에이전트로 위임 후 요약만 수령
-- 대용량 응답(API 응답, 디렉토리 트리)은 서브에이전트 컨텍스트에 머물게 함
+- 수백 줄이 넘는 동기화 로그나 대용량 응답(API 응답, 디렉토리 트리)은 서브에이전트 하나에 맡기고 요약만 받는다. 몇 번의 검색으로 끝나는 확인은 직접 한다.
 - 예: "logs/sync_*.log 분석해서 충돌 발생 파일/시각/패턴 3개만 요약 보고"
 
 ### /clear 시점

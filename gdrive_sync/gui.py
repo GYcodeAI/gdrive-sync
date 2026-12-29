@@ -235,6 +235,7 @@ class SyncApp:
         self.current_engine = None
         self.current_pool = None
         self._worker_lock = threading.Lock()
+        self._folder_copy_win = None    # PC 폴더 복사 창 (비모달, 1개만)
 
         # 동기화 완료 후 자동 PC 종료 플래그 (PreviewResultDialog에서 설정)
         self._shutdown_after_sync: bool = False
@@ -579,6 +580,7 @@ class SyncApp:
             command=self._on_manage_folders,
             accelerator="Ctrl+F",
         )
+        file_menu.add_command(label="PC 폴더 복사...", command=self._on_folder_copy)
         file_menu.add_separator()
         file_menu.add_command(label="설정 파일 직접 열기 (고급)...", command=self._on_edit_config)
         file_menu.add_command(label="로컬 폴더 열기", command=self._on_open_local_folder)
@@ -787,6 +789,13 @@ class SyncApp:
             command=self._refresh_status, width=BTN_WIDTH,
             takefocus=False,
         ).grid(row=1, column=3, padx=4, sticky="ew")
+
+        # Row 3: Google Drive 와 무관한 PC 폴더끼리의 복사
+        ttk.Button(
+            action_frame, text="PC 폴더 복사",
+            command=self._on_folder_copy, width=BTN_WIDTH,
+            takefocus=False,
+        ).grid(row=2, column=0, padx=(0, 4), pady=(4, 0), sticky="ew")
 
         # Row 2 column 4: 강제 중단 (위험 작업이라 가장 구석에 배치)
         self.force_stop_btn = ttk.Button(
@@ -1778,6 +1787,26 @@ class SyncApp:
         dlg = FolderManagerDialog(self.root, on_save=self._refresh_status)
         self.root.wait_window(dlg)
 
+    def _on_folder_copy(self) -> None:
+        """PC 폴더 복사 창 열기 (이미 열려 있으면 앞으로)."""
+        win = self._folder_copy_win
+        if win is not None and win.winfo_exists():
+            win.deiconify()
+            win.lift()
+            win.focus_set()
+            return
+        from gdrive_sync.folder_copy_gui import FolderCopyWindow
+        try:
+            self._folder_copy_win = FolderCopyWindow(self.root, on_log=self._log)
+        except Exception as e:
+            log.exception("PC 폴더 복사 창 열기 실패")
+            messagebox.showerror("오류", f"PC 폴더 복사 창을 열지 못했습니다:\n{e}",
+                                 parent=self.root)
+
+    def _folder_copy_running(self) -> bool:
+        win = self._folder_copy_win
+        return win is not None and bool(win.winfo_exists()) and win.is_running()
+
     def _on_edit_config(self) -> None:
         """기본 편집기로 config.yaml 열기."""
         if not DEFAULT_CONFIG_PATH.exists():
@@ -2241,6 +2270,9 @@ class SyncApp:
         따라서 종료 직전 caffeinate/Amphetamine 해제 + 런처 applet 정리까지
         수행해 모든 sleep 차단 요소를 확실히 제거한다.
         """
+        if self._folder_copy_running():
+            self._log("PC 폴더 복사가 진행 중이라 프로그램을 종료하지 않습니다", "WARNING")
+            return
         self._log("🛑 동기화 완료 — 프로그램을 종료합니다 (절전 복원)", "WARNING")
         # 1) sleep 방지 요소 일괄 해제
         try:
@@ -2338,6 +2370,9 @@ class SyncApp:
         Windows: `shutdown /s /t 60`이 시스템 알림(트레이)을 자동으로 띄움.
         macOS:   sudo 권한 있으면 `sudo shutdown -h +1` 우선 시도, 아니면 osascript fallback.
         """
+        if self._folder_copy_running():
+            self._log("PC 폴더 복사가 진행 중이라 PC를 종료하지 않습니다", "WARNING")
+            return
         cancel_cmd = {
             "win32": "shutdown /a",
             "darwin": "sudo killall shutdown",
@@ -3400,6 +3435,14 @@ class SyncApp:
                 "작업이 진행 중입니다.\n정말 종료하시겠습니까?",
             ):
                 return
+        if self._folder_copy_running():
+            if not messagebox.askokcancel(
+                "PC 폴더 복사 진행 중",
+                "PC 폴더 복사를 중단하고 종료할까요?\n"
+                "다음에 다시 시작하면 끝난 파일은 건너뜁니다.",
+            ):
+                return
+            self._folder_copy_win.stop_and_wait()
         # sleep 방지 자식 프로세스 정리 (atexit도 있지만 안전 차원 한 번 더)
         try:
             self._sleep_inhibitor.stop()

@@ -5,4 +5,6 @@ REM
 REM 만약 이 파일이 작동하지 않으면 launch-gui.vbs 를 사용하거나
 REM launch-gui-debug.bat 를 실행해 오류를 확인하세요.
 
-start "gdrive-sync" /D "%~dp0" "C:\Python314\pythonw.exe" -m gdrive_sync gui
+set "PYW=C:\Python314\pythonw.exe"
+if exist "%~dp0.venv\Scripts\pythonw.exe" set "PYW=%~dp0.venv\Scripts\pythonw.exe"
+start "gdrive-sync" /D "%~dp0." "%PYW%" -m gdrive_sync gui

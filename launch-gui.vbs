@@ -20,7 +20,10 @@ sDir = oFSO.GetParentFolderName(WScript.ScriptFullName)
 oShell.CurrentDirectory = sDir
 
 ' Python 실행 경로 결정 (있는 것부터)
-If oFSO.FileExists("C:\Python314\pythonw.exe") Then
+' 전용 가상환경(.venv) 우선: 공용 Python 은 패키지가 빠져 있으면 조용히 죽는다
+If oFSO.FileExists(sDir & "\.venv\Scripts\pythonw.exe") Then
+    sPython = """" & sDir & "\.venv\Scripts\pythonw.exe"""
+ElseIf oFSO.FileExists("C:\Python314\pythonw.exe") Then
     sPython = """C:\Python314\pythonw.exe"""
 ElseIf oFSO.FileExists("C:\Python314\python.exe") Then
     sPython = """C:\Python314\python.exe"""
